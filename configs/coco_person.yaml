@@ -1,0 +1,8 @@
+# COCO 2017, people only: everyday photos taken from the ground. Used to test ground-level detection.
+# Made by scripts/prepare_coco_person.py
+path: D:/Projects/yolo-human-detection/data/coco_person
+train: images/train  # 4000 photos with people + 200 without
+val: images/val      # 500 photos with people + 25 without
+
+names:
+  0: person

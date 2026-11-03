@@ -1,0 +1,14 @@
+# Install with:  .venv\Scripts\python -m pip install -r requirements.txt
+# Tested on Windows 11, Python 3.12, NVIDIA RTX 3050 Laptop GPU.
+
+# The GPU build of PyTorch isn't on the normal package server (PyPI), so pip also
+# checks PyTorch's own server. cu130 = CUDA 13.0, which needs a recent NVIDIA driver.
+--extra-index-url https://download.pytorch.org/whl/cu130
+torch==2.14.1+cu130
+torchvision==0.29.1+cu130
+
+ultralytics==8.4.198      # YOLO models, training and detection
+opencv-python==5.0.0.93   # reading and writing images and video
+gradio==6.31.0            # simple upload page that opens in the browser
+imageio-ffmpeg==0.8.0     # bundled ffmpeg, so result videos play in the browser
+lap==0.5.13               # needed by the person tracker (keeps the same ID on a person across frames)

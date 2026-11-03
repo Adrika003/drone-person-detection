@@ -1,0 +1,13 @@
+# Drone photos (VisDrone) + ground-level photos (COCO), people only.
+# Training on both teaches one model to find people from above and from the ground.
+path: D:/Projects/yolo-human-detection/data
+train:
+  - visdrone_person/images/train  # 6471 drone photos
+  - coco_person/images/train      # 4200 ground-level photos
+val:
+  - visdrone_person/images/val    # 548
+  - coco_person/images/val        # 525
+test: visdrone_person/images/test
+
+names:
+  0: person

@@ -1,0 +1,9 @@
+# VisDrone2019-DET, humans only (pedestrian + people merged into 'person').
+# Made by scripts/prepare_visdrone.py
+path: D:/Projects/yolo-human-detection/data/visdrone_person
+train: images/train  # 6471 images
+val: images/val      # 548 images
+test: images/test    # 1610 images (test-dev)
+
+names:
+  0: person

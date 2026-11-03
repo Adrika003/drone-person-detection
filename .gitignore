@@ -1,0 +1,32 @@
+# Python environment and cache
+.venv/
+__pycache__/
+*.pyc
+
+# Large or private files that must not go into git
+data/
+runs/
+*.zip
+
+# Models: only the final model goes into git (5 MB). The website has its own copy in docs/model/.
+models/*
+!models/yolo26n_person_v2.pt
+
+# No photos or videos anywhere (test footage, camera snapshots, results)
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+*.y4m
+*.jpg
+*.jpeg
+*.png
+*.bmp
+*.heic
+
+# Editor and OS clutter
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

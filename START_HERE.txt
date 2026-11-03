@@ -1,0 +1,32 @@
+DRONE PERSON DETECTION
+Finds people in photos, videos and a live camera. Works from above (drone) and from the ground.
+Everything runs on your own computer. Nothing is sent to the internet.
+
+WHAT YOU NEED
+- A Windows 10 or 11 computer.
+- Python 3.12, from https://www.python.org/downloads/windows/
+  (pick a Python 3.12 "Windows installer (64-bit)" and install it with the default options).
+- About 4 GB of free disk space, and internet for the first setup.
+- An NVIDIA graphics card makes it fast. Without one it still works, just slowly.
+
+FIRST TIME ONLY
+1. Unzip this folder somewhere simple, for example D:\drone-person-detection
+   (better not inside OneDrive, Desktop or Documents, which OneDrive may sync).
+2. Double-click setup.bat and wait until it says "Setup finished".
+   It downloads about 3 GB. If the internet drops, just run setup.bat again.
+
+EVERY TIME
+3. Double-click app\start_app.bat. A page opens in your browser (http://127.0.0.1:7860).
+   - Live view: press Start to use your camera.
+   - Photo: upload a photo, or take one with the camera button, then press "Find people".
+   - Video file: upload a video and get it back with boxes around people.
+4. To stop, close the black window called "Drone person detection - web page".
+
+IF SOMETHING GOES WRONG
+- "Python 3.12 was not found": install Python 3.12 (see above), then run setup.bat again.
+- Setup shows "CUDA available: False" but you have an NVIDIA card: update the NVIDIA driver, then run setup.bat again.
+- The camera does not start: close other apps that use it (Zoom, Teams, Camera), and check the laptop's camera switch or cover.
+
+More details are in README.md.
+The model (models\yolo26n_person_v2.pt) was trained with Ultralytics YOLO (AGPL-3.0 license)
+on the VisDrone and COCO datasets. Fine for study and personal use.
