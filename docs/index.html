@@ -5,7 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Drone Person Detection</title>
 <meta name="description" content="Finds people in photos, videos and live camera video. Runs on this device only.">
-<!-- Lets the page use all processor cores (it adds two security settings GitHub Pages can't set). -->
+<!-- Lets the page use all processor cores (it adds two security settings GitHub Pages can't set).
+     It reloads the page once or twice on the first visit; never more, so a browser can't get stuck reloading. -->
+<script>
+  window.coi = {
+    doReload: () => {
+      try {
+        const n = Number(sessionStorage.getItem('coiReloads')) || 0;
+        if (n >= 2) return;
+        sessionStorage.setItem('coiReloads', String(n + 1));
+      } catch (e) { /* storage blocked: reload anyway, the service worker check stops it next time */ }
+      window.location.reload();
+    },
+  };
+</script>
 <script src="coi-serviceworker.js"></script>
 <style>
   :root {
