@@ -4,127 +4,283 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Drone Person Detection</title>
-<meta name="description" content="Finds people in live camera video. The model runs on your own device; nothing is uploaded.">
+<meta name="description" content="Finds people in photos, videos and live camera video. Runs on this device only.">
 <style>
   :root {
-    --bg: #f6f7f9; --card: #ffffff; --text: #16181d; --muted: #5d6470; --line: #dde1e7;
-    --accent: #1f6feb; --accent-text: #ffffff; --alert: #c62828; --ok: #2e7d32; --idle: #6b7280;
+    --bg: #ffffff; --panel: #f9fafb; --block: #ffffff; --line: #e5e7eb; --text: #1f2937; --muted: #6b7280;
+    --primary: #f97316; --primary-hover: #ea580c; --primary-text: #ffffff;
+    --stop: #ef4444; --stop-hover: #dc2626; --secondary: #e5e7eb; --secondary-text: #1f2937;
+    --input: #ffffff; --alert: #c62828; --clear: #2e7d32; --idle: #757575; --view-bg: #000000;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #0f1115; --card: #181b21; --text: #e8eaee; --muted: #9aa3af; --line: #2a2f38;
-      --accent: #4c8dff; --accent-text: #0b0d10;
+      --bg: #0b0f19; --panel: #111827; --block: #1f2937; --line: #374151; --text: #f3f4f6; --muted: #9ca3af;
+      --primary: #ea580c; --primary-hover: #c2410c; --stop: #b91c1c; --stop-hover: #991b1b;
+      --secondary: #4b5563; --secondary-text: #ffffff; --input: #111827;
     }
   }
   :root[data-theme="dark"] {
-    --bg: #0f1115; --card: #181b21; --text: #e8eaee; --muted: #9aa3af; --line: #2a2f38;
-    --accent: #4c8dff; --accent-text: #0b0d10;
+    --bg: #0b0f19; --panel: #111827; --block: #1f2937; --line: #374151; --text: #f3f4f6; --muted: #9ca3af;
+    --primary: #ea580c; --primary-hover: #c2410c; --stop: #b91c1c; --stop-hover: #991b1b;
+    --secondary: #4b5563; --secondary-text: #ffffff; --input: #111827;
   }
   * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  }
-  main { max-width: 900px; margin: 0 auto; padding: 20px 16px 40px; }
-  h1 { font-size: 1.5rem; margin: 0 0 4px; }
-  .lead { color: var(--muted); margin: 0 0 16px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
-  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-  button, .file-btn {
-    font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text);
-    padding: 10px 14px; border-radius: 8px; cursor: pointer; min-height: 44px;
-  }
-  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
-  button:disabled { opacity: .5; cursor: default; }
-  .file-btn input { display: none; }
-  .status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; min-height: 36px; }
-  .badge { padding: 5px 10px; border-radius: 6px; font-weight: 700; color: #fff; background: var(--idle); }
-  .badge.alert { background: var(--alert); }
-  .badge.ok { background: var(--ok); }
-  .meta { color: var(--muted); font-size: .9rem; }
-  .stage { position: relative; width: 100%; background: #000; border-radius: 8px; overflow: hidden; }
-  .stage video, .stage canvas { display: block; width: 100%; height: auto; }
-  .stage canvas.overlay { position: absolute; inset: 0; height: 100%; pointer-events: none; }
-  .stage.mirror video, .stage.mirror canvas.overlay { transform: scaleX(-1); }
-  .placeholder { aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; text-align: center;
-    padding: 16px; color: #c9ced6; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 "Source Sans Pro", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1280px; margin: 0 auto; padding: 16px 16px 40px; }
+  h1 { font-size: 1.9rem; margin: 6px 0 6px; font-weight: 600; }
+  .lead { margin: 0 0 16px; }
   .hidden { display: none !important; }
-  .row { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
-  .row label { color: var(--muted); font-size: .95rem; }
-  input[type=range] { flex: 1; min-width: 140px; accent-color: var(--accent); }
-  .msg { margin: 10px 0 0; color: var(--alert); }
-  footer { margin-top: 18px; color: var(--muted); font-size: .85rem; }
-  footer a { color: var(--accent); }
+
+  /* Gradio-like blocks */
+  .accordion { border: 1px solid var(--line); border-radius: 8px; background: var(--block); margin-bottom: 14px; }
+  .accordion > summary { list-style: none; cursor: pointer; padding: 10px 14px; display: flex; justify-content: space-between; }
+  .accordion > summary::-webkit-details-marker { display: none; }
+  .accordion > summary::after { content: "◂"; color: var(--muted); }
+  .accordion[open] > summary::after { content: "▾"; }
+  .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; padding: 4px 14px 14px; }
+  .field label.title { display: block; font-weight: 600; margin-bottom: 2px; }
+  .info { color: var(--muted); font-size: .85rem; margin: 0 0 6px; }
+  select, input[type=number] { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--input); color: var(--text); font: inherit; }
+  input[type=range] { width: 100%; accent-color: var(--primary); }
+  input[type=checkbox], input[type=radio] { accent-color: var(--primary); width: 16px; height: 16px; }
+  .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .slider-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .slider-head output { border: 1px solid var(--line); border-radius: 4px; padding: 0 8px; min-width: 48px; text-align: center; background: var(--input); }
+
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 14px; overflow-x: auto; }
+  .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--text); padding: 8px 14px;
+    font: inherit; cursor: pointer; white-space: nowrap; }
+  .tabs button.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+  .cols { display: grid; grid-template-columns: minmax(280px, 1fr) 3fr; gap: 16px; align-items: start; }
+  @media (max-width: 820px) { .cols { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 14px; }
+  .radio-group { display: flex; flex-direction: column; gap: 6px; }
+  .radio-group label.opt { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--block); cursor: pointer; }
+  .btn { font: inherit; font-weight: 600; border: 0; border-radius: 6px; padding: 11px 14px; cursor: pointer; min-height: 44px; width: 100%; }
+  .btn.primary { background: var(--primary); color: var(--primary-text); }
+  .btn.primary:hover { background: var(--primary-hover); }
+  .btn.stop { background: var(--stop); color: #fff; }
+  .btn.stop:hover { background: var(--stop-hover); }
+  .btn.secondary { background: var(--secondary); color: var(--secondary-text); }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .btn-row { display: flex; gap: 10px; }
+  .file-pick { display: block; border: 1px dashed var(--line); border-radius: 6px; padding: 10px 12px; text-align: center;
+    cursor: pointer; background: var(--block); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-pick input { display: none; }
+
+  .view { width: 100%; border-radius: 8px; overflow: hidden; background: var(--view-bg); }
+  .view canvas, .view video, .view img { display: block; width: 100%; height: auto; max-height: 72vh; object-fit: contain; }
+  .placeholder { aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px;
+    border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); background: var(--block); }
+  .status { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+  .badge { align-self: flex-start; padding: 6px 12px; border-radius: 6px; font-weight: 700; color: #fff; background: var(--idle); }
+  .badge.alert { background: var(--alert); }
+  .badge.clear { background: var(--clear); }
+  .gallery { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--block); }
+  .gallery .label { font-size: .85rem; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  .gallery .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; padding: 8px; max-height: 260px; overflow-y: auto; min-height: 80px; }
+  .gallery .grid a { display: block; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #000; }
+  .gallery .grid img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: contain; }
+  .gallery .empty { color: var(--muted); font-size: .85rem; padding: 6px; grid-column: 1 / -1; }
+  .downloads a { color: var(--primary); }
+  .note { margin-top: 14px; }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 820px) { .two { grid-template-columns: 1fr; } }
+  .box { border: 1px solid var(--line); border-radius: 8px; background: var(--block); overflow: hidden; }
+  .box .label { font-size: .85rem; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; }
+  .box .label a { color: var(--primary); }
+  .box .body { min-height: 220px; display: flex; align-items: center; justify-content: center; background: var(--view-bg); }
+  .box .body.empty { background: var(--block); color: var(--muted); padding: 16px; text-align: center; }
+  .box .body canvas, .box .body img, .box .body video { display: block; width: 100%; height: auto; max-height: 60vh; object-fit: contain; }
+  .box .body label.drop { cursor: pointer; padding: 40px 16px; width: 100%; text-align: center; color: var(--muted); }
+  label.drop input { display: none; }
+  .box > label.drop { display: block; cursor: pointer; text-align: center; color: var(--primary); border-top: 1px solid var(--line); }
+  .action { margin: 14px 0 8px; }
+  .progress { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 8px 0; }
+  .progress > div { height: 100%; width: 0; background: var(--primary); transition: width .2s; }
+  .error { color: #ef4444; }
+  footer { margin-top: 26px; color: var(--muted); font-size: .85rem; }
+  footer a { color: var(--primary); }
 </style>
 </head>
 <body>
 <main>
   <h1>Drone person detection</h1>
-  <p class="lead">Finds people in live camera video or a photo. The model runs on this device: your video and photos are never uploaded.</p>
+  <p class="lead">Finds people in photos, videos and live feeds. Runs on this device only.</p>
 
-  <div class="card">
-    <div class="controls">
-      <button id="startBtn" class="primary" disabled>Start camera</button>
-      <button id="stopBtn" class="hidden">Stop</button>
-      <button id="flipBtn" class="hidden">Switch camera</button>
-      <label class="file-btn" id="photoLabel">Choose a photo<input id="photoInput" type="file" accept="image/*"></label>
+  <details class="accordion">
+    <summary>Model settings</summary>
+    <div class="settings">
+      <div class="field">
+        <label class="title" for="model">Model</label>
+        <p class="info">v2 finds people from above and from the ground. v1 misses most people seen from the ground.</p>
+        <select id="model">
+          <option value="v2">Our model v2 (drone + ground photos)</option>
+          <option value="v1">Our model v1 (drone photos only)</option>
+          <option value="general">General model (yolo26n by Ultralytics, not ours)</option>
+        </select>
+      </div>
+      <div class="field">
+        <div class="slider-head"><label class="title" for="conf">Minimum confidence</label><output id="confOut">0.25</output></div>
+        <p class="info">Lower finds more people but gives more false alarms.</p>
+        <input id="conf" type="range" min="0.05" max="0.9" step="0.05" value="0.25">
+      </div>
+      <div class="field">
+        <span class="title" style="font-weight:600">Detection size (pixels)</span>
+        <p class="info">640 on this website, so it runs fast enough on phones. The laptop page also offers 960 and 1280, which find more small people.</p>
+      </div>
+      <div class="field"><label class="check"><input id="showConf" type="checkbox"> Show confidence on each box</label></div>
     </div>
+  </details>
 
-    <div class="status">
-      <span id="badge" class="badge">Loading model…</span>
-      <span id="count" class="meta"></span>
-      <span id="fps" class="meta"></span>
-    </div>
+  <nav class="tabs" role="tablist">
+    <button class="active" data-tab="live">Live view</button>
+    <button data-tab="photo">Photo</button>
+    <button data-tab="video">Video file</button>
+  </nav>
 
-    <div id="stage" class="stage">
-      <div id="placeholder" class="placeholder">Loading the model (about 9 MB)…</div>
-      <video id="video" class="hidden" playsinline muted autoplay></video>
-      <canvas id="overlay" class="overlay hidden"></canvas>
-      <canvas id="photoCanvas" class="hidden"></canvas>
-    </div>
+  <!-- ===================== LIVE VIEW ===================== -->
+  <section id="tab-live">
+    <div class="cols">
+      <div class="panel">
+        <div class="field">
+          <span class="title" style="font-weight:600">Source</span>
+          <div class="radio-group" style="margin-top:6px">
+            <label class="opt"><input type="radio" name="source" value="camera" checked> Camera on this device</label>
+            <label class="opt"><input type="radio" name="source" value="file"> Video file played as live (test)</label>
+          </div>
+        </div>
+        <div class="field" id="cameraOpts">
+          <span class="title" style="font-weight:600">Camera</span>
+          <p class="info">On a phone, "Back" is the main camera.</p>
+          <div class="radio-group">
+            <label class="opt"><input type="radio" name="facing" value="environment" checked> Back camera</label>
+            <label class="opt"><input type="radio" name="facing" value="user"> Front camera (selfie)</label>
+          </div>
+        </div>
+        <div class="field hidden" id="fileOpts">
+          <span class="title" style="font-weight:600">Video file</span>
+          <p class="info">Plays at real speed, like a live camera.</p>
+          <label class="file-pick" id="liveFileLabel">Choose a video…<input id="liveFile" type="file" accept="video/*"></label>
+        </div>
+        <label class="check"><input id="saveFrames" type="checkbox" checked> Save frames with people</label>
+        <div class="field">
+          <div class="slider-head"><label for="saveEvery">Save at most one frame every … seconds</label><output id="saveEveryOut">2</output></div>
+          <input id="saveEvery" type="range" min="0.5" max="10" step="0.5" value="2">
+        </div>
+        <label class="check"><input id="record" type="checkbox"> Record the whole session as video</label>
+        <div class="btn-row">
+          <button class="btn primary" id="startBtn">Start</button>
+          <button class="btn stop" id="stopBtn">Stop</button>
+        </div>
+        <button class="btn secondary" id="snapBtn">Save this frame now</button>
+      </div>
 
-    <div class="row">
-      <label for="conf">Minimum confidence: <b id="confVal">0.25</b></label>
-      <input id="conf" type="range" min="0.1" max="0.9" step="0.05" value="0.25">
+      <div>
+        <div id="liveView">
+          <div class="placeholder" id="livePlaceholder">Not running. Choose a source and press Start.</div>
+          <div class="view hidden" id="liveCanvasWrap"><canvas id="liveCanvas"></canvas></div>
+        </div>
+        <div class="status" id="liveStatus"><span class="badge">Not running</span></div>
+        <div class="gallery">
+          <div class="label">Saved frames (newest first) · tap one to download it</div>
+          <div class="grid" id="gallery"><span class="empty">No frames saved yet.</span></div>
+        </div>
+      </div>
     </div>
-    <p id="msg" class="msg hidden"></p>
-    <p id="engine" class="meta"></p>
-  </div>
+    <p class="note">Everything stays on this device: nothing is uploaded. Press <b>Stop</b> to end.</p>
+  </section>
+
+  <!-- ===================== PHOTO ===================== -->
+  <section id="tab-photo" class="hidden">
+    <div class="two">
+      <div class="box">
+        <div class="label">Photo (choose one, or take one with the camera)</div>
+        <div class="body empty" id="photoIn">
+          <label class="drop">Tap here to choose or take a photo<input id="photoFile" type="file" accept="image/*"></label>
+        </div>
+      </div>
+      <div class="box">
+        <div class="label"><span>Result</span><a id="photoDownload" class="hidden" download="result.jpg">Download</a></div>
+        <div class="body empty" id="photoOut">The result appears here.</div>
+      </div>
+    </div>
+    <button class="btn primary action" id="photoBtn">Find people</button>
+    <div id="photoSummary"></div>
+  </section>
+
+  <!-- ===================== VIDEO FILE ===================== -->
+  <section id="tab-video" class="hidden">
+    <div class="two">
+      <div class="box">
+        <div class="label">Video</div>
+        <div class="body empty" id="videoIn">
+          <label class="drop">Tap here to choose a video<input id="videoFile" type="file" accept="video/*"></label>
+        </div>
+      </div>
+      <div class="box">
+        <div class="label"><span>Result</span><a id="videoDownload" class="hidden">Download</a></div>
+        <div class="body empty" id="videoOut">The result appears here.</div>
+      </div>
+    </div>
+    <button class="btn primary action" id="videoBtn">Find people</button>
+    <div class="progress hidden" id="videoProgress"><div></div></div>
+    <div id="videoSummary"></div>
+    <div class="downloads" id="videoLogs"></div>
+  </section>
 
   <footer>
-    College project. Model: YOLO26n trained on drone photos (VisDrone) and ground-level photos (COCO), people only.
+    College project. Our models: YOLO26n trained on drone photos (VisDrone) and ground-level photos (COCO), people only.
     Built with <a href="https://github.com/ultralytics/ultralytics">Ultralytics YOLO</a> (AGPL-3.0) and
     <a href="https://onnxruntime.ai/">ONNX Runtime Web</a>.
-    <span id="sourceLink"></span>
+    Source code: <a href="https://github.com/Adrika003/drone-person-detection">github.com/Adrika003/drone-person-detection</a>
+    <div id="engine"></div>
   </footer>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.webgpu.min.js"></script>
 <script>
 (() => {
-  const MODEL_URL = 'model/yolo26n_person_v2.onnx';
+  // ---------------------------------------------------------------------------------------------
+  // Settings (the same as the laptop page where possible)
+  // ---------------------------------------------------------------------------------------------
+  const MODELS = {
+    v2: 'model/yolo26n_person_v2.onnx',
+    v1: 'model/yolo26n_drone_person.onnx',
+    general: 'model/yolo26n.onnx',
+  };
   const SIZE = 640;              // the model looks at 640 x 640 pixels
-  const IOU = 0.7;               // two boxes overlapping more than this are the same person: keep the surer one
+  const IOU = 0.7;               // boxes overlapping more than this are the same person: keep the surer one
   const MAX_PEOPLE = 300;
   const ALERT_HOLD_MS = 500;     // keep the alert on briefly after a missed frame, so it doesn't flicker
-  const SOURCE_URL = 'https://github.com/Adrika003/drone-person-detection';  // the code behind this page
+  const MAX_SAVED = 60;          // saved frames kept on this page (newest)
+  const VIDEO_STEP_FPS = 15;     // Video file tab: frames checked per second of video
+  const MAX_OUT_WIDTH = 1280;    // result videos are shrunk to this width
 
   const $ = (id) => document.getElementById(id);
-  const video = $('video'), overlay = $('overlay'), photoCanvas = $('photoCanvas'), stage = $('stage');
-  const badge = $('badge'), countEl = $('count'), fpsEl = $('fps'), msg = $('msg');
-  const startBtn = $('startBtn'), stopBtn = $('stopBtn'), flipBtn = $('flipBtn');
-
-  let session = null, engine = '', modelBytes = null, stream = null, running = false, facing = 'environment';
-  let conf = 0.25, fps = 0, lastSeen = -1e9, loopId = 0;
-
-  if (SOURCE_URL) $('sourceLink').innerHTML = ` Source code: <a href="${SOURCE_URL}">${SOURCE_URL.replace('https://', '')}</a>`;
-
   const show = (el, on) => el.classList.toggle('hidden', !on);
-  function error(text) { msg.textContent = text; show(msg, !!text); }
-  function setBadge(state, text) { badge.className = 'badge' + (state ? ' ' + state : ''); badge.textContent = text; }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+  const stamp = () => new Date().toTimeString().slice(0, 8).replace(/:/g, '');
+  const plural = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
 
-  // ---- loading the model --------------------------------------------------------------------------
-  async function download(url) {
+  let conf = 0.25, showConf = false, modelKey = 'v2';
+  ort.env.logLevel = 'error';    // hide a harmless note that a few steps run on the processor instead of the GPU
+
+  // ---------------------------------------------------------------------------------------------
+  // Loading models (only when first needed) and running them
+  // ---------------------------------------------------------------------------------------------
+  const sessions = {};           // key -> { session, engine, bytes }
+  let runChain = Promise.resolve();
+  const exclusive = (fn) => { const p = runChain.then(fn, fn); runChain = p.catch(() => {}); return p; };
+
+  async function download(url, onProgress) {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Could not download the model (${res.status})`);
     const total = Number(res.headers.get('content-length')) || 0;
@@ -135,7 +291,7 @@
       const { done, value } = await reader.read();
       if (done) break;
       parts.push(value); got += value.length;
-      $('placeholder').textContent = `Loading the model… ${Math.round(100 * got / total)}%`;
+      onProgress && onProgress(got / total);
     }
     const all = new Uint8Array(got);
     let at = 0;
@@ -143,42 +299,54 @@
     return all;
   }
 
-  async function loadModel() {
-    ort.env.logLevel = 'error';  // hide a harmless note that a few steps run on the processor instead of the GPU
-    try {
-      modelBytes = await download(MODEL_URL);
-      for (const ep of navigator.gpu ? ['webgpu', 'wasm'] : ['wasm']) {
-        try { await useEngine(ep); break; } catch (e) { console.warn('Could not start with', ep, e); }
-      }
-      if (!session) throw new Error('This browser could not run the model.');
-      $('placeholder').textContent = 'Press "Start camera", or choose a photo.';
-      setBadge('', 'Ready');
-      startBtn.disabled = false;
-    } catch (e) {
-      console.error(e);
-      setBadge('', 'Not available');
-      $('placeholder').textContent = 'The model could not be loaded.';
-      error(e.message || String(e));
-    }
+  async function makeSession(bytes, ep) {
+    return ort.InferenceSession.create(bytes, { executionProviders: [ep], graphOptimizationLevel: 'all' });
   }
 
-  async function useEngine(ep) {
-    session = await ort.InferenceSession.create(modelBytes, { executionProviders: [ep], graphOptimizationLevel: 'all' });
-    engine = ep;
+  const loading = {};
+  function getModel(key, onProgress) {
+    if (sessions[key]) return Promise.resolve(sessions[key]);
+    if (!loading[key]) {
+      loading[key] = (async () => {
+        const bytes = await download(MODELS[key], onProgress);
+        for (const ep of navigator.gpu ? ['webgpu', 'wasm'] : ['wasm']) {
+          try { sessions[key] = { session: await makeSession(bytes, ep), engine: ep, bytes }; break; }
+          catch (e) { console.warn('Could not start with', ep, e); }
+        }
+        if (!sessions[key]) throw new Error('This browser could not run the model.');
+        showEngine(sessions[key].engine);
+        return sessions[key];
+      })().finally(() => { delete loading[key]; });
+    }
+    return loading[key];
+  }
+
+  function showEngine(ep) {
     $('engine').textContent = `Running on this device with ${ep === 'webgpu' ? 'the graphics chip (WebGPU)' : 'the processor (WebAssembly)'}.`;
   }
 
-  async function runModel(feeds) {
-    try {
-      return await session.run(feeds);
-    } catch (e) {
-      if (engine === 'wasm') throw e;
-      // Some phones' graphics chips can't do every step. Carry on with the processor (slower, but works).
-      console.warn('Graphics chip failed, switching to the processor', e);
-      await useEngine('wasm');
-      return await session.run(feeds);
-    }
+  async function run(model, feeds) {
+    return exclusive(async () => {
+      try {
+        return await model.session.run(feeds);
+      } catch (e) {
+        if (model.engine === 'wasm') throw e;
+        // Some phones' graphics chips can't do every step. Carry on with the processor (slower, but works).
+        console.warn('Graphics chip failed, switching to the processor', e);
+        model.session = await makeSession(model.bytes, 'wasm');
+        model.engine = 'wasm';
+        showEngine('wasm');
+        return await model.session.run(feeds);
+      }
+    });
   }
+
+  // ---------------------------------------------------------------------------------------------
+  // Finding people in one picture
+  // ---------------------------------------------------------------------------------------------
+  const prep = document.createElement('canvas');
+  prep.width = prep.height = SIZE;
+  const pctx = prep.getContext('2d', { willReadFrequently: true });
 
   function iou(a, b) {
     const w = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1), h = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
@@ -187,12 +355,7 @@
     return inter / ((a.x2 - a.x1) * (a.y2 - a.y1) + (b.x2 - b.x1) * (b.y2 - b.y1) - inter);
   }
 
-  // ---- finding people -----------------------------------------------------------------------------
-  const prep = document.createElement('canvas');
-  prep.width = prep.height = SIZE;
-  const pctx = prep.getContext('2d', { willReadFrequently: true });
-
-  async function detect(src, w, h) {
+  async function detect(model, src, w, h) {
     // Shrink the picture to fit 640 x 640 with grey bars (as during training), then turn it into numbers 0-1.
     const r = Math.min(SIZE / w, SIZE / h);
     const nw = Math.round(w * r), nh = Math.round(h * r);
@@ -205,9 +368,10 @@
     for (let i = 0, j = 0; i < n; i++, j += 4) {
       input[i] = px[j] / 255; input[n + i] = px[j + 1] / 255; input[2 * n + i] = px[j + 2] / 255;
     }
-    const out = await runModel({ [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, SIZE, SIZE]) });
-    // 8400 candidate boxes, stored as 5 rows: centre x, centre y, width, height, confidence.
-    const y = out[session.outputNames[0]].data, N = y.length / 5;
+    const out = await run(model, { [model.session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, SIZE, SIZE]) });
+    // Candidate boxes, stored as rows: centre x, centre y, width, height, then one score per kind of object.
+    // Our models know only 'person'; the general model knows 80 kinds, and 'person' is the first.
+    const t = out[model.session.outputNames[0]], N = t.dims[2], y = t.data;
     const found = [];
     for (let i = 0; i < N; i++) {
       const score = y[4 * N + i];
@@ -215,14 +379,12 @@
       const cx = y[i], cy = y[N + i], bw = y[2 * N + i], bh = y[3 * N + i];
       found.push({ x1: cx - bw / 2, y1: cy - bh / 2, x2: cx + bw / 2, y2: cy + bh / 2, score });
     }
-    // Several candidates usually cover the same person: keep the surest one and drop those overlapping it.
     found.sort((a, b) => b.score - a.score);
     const kept = [];
     for (const b of found) {
       if (kept.length >= MAX_PEOPLE) break;
       if (kept.every((k) => iou(k, b) <= IOU)) kept.push(b);
     }
-    // Back from the 640 x 640 square to the real picture.
     const clamp = (v, max) => Math.max(0, Math.min(max, v));
     return kept.map((b) => ({
       x1: clamp((b.x1 - left) / r, w), y1: clamp((b.y1 - top) / r, h),
@@ -230,126 +392,393 @@
     }));
   }
 
-  function drawBoxes(ctx, boxes, w, h) {
-    const s = Math.max(w, h) / 640;
-    ctx.lineWidth = Math.max(2, 2.5 * s);
-    ctx.strokeStyle = '#00e676';
-    for (const b of boxes) ctx.strokeRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
-  }
-
-  function showResult(n, now) {
-    if (n) lastSeen = now;
-    const alert = now - lastSeen <= ALERT_HOLD_MS;
-    if (alert) setBadge('alert', 'HUMAN DETECTED'); else setBadge('ok', 'No humans');
-    countEl.textContent = `People in view: ${n}`;
-  }
-
-  // ---- live camera --------------------------------------------------------------------------------
-  async function startCamera() {
-    error('');
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      error('This browser cannot use the camera here. Open the page over https (for example the GitHub Pages link).');
-      return;
-    }
-    stopCamera();
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
-      });
-    } catch (e) {
-      error(e.name === 'NotAllowedError'
-        ? 'Camera permission was refused. Allow the camera for this site in the browser settings, then try again.'
-        : `Could not start the camera: ${e.message || e.name}`);
-      return;
-    }
-    video.srcObject = stream;
-    await video.play().catch(() => {});
-    await new Promise((ok) => (video.videoWidth ? ok() : video.addEventListener('loadedmetadata', ok, { once: true })));
-    overlay.width = video.videoWidth; overlay.height = video.videoHeight;
-    const settings = stream.getVideoTracks()[0].getSettings();
-    stage.classList.toggle('mirror', settings.facingMode === 'user' || (facing === 'user' && !settings.facingMode));
-    show($('placeholder'), false); show(photoCanvas, false); show(video, true); show(overlay, true);
-    show(startBtn, false); show(stopBtn, true); show(flipBtn, true);
-    running = true; fps = 0;
-    loop(++loopId);
-  }
-
-  async function loop(id) {
-    let prev = performance.now();
-    const octx = overlay.getContext('2d');
-    while (running && id === loopId) {
-      if (video.readyState >= 2) {
-        const w = video.videoWidth, h = video.videoHeight;
-        let boxes;
-        try {
-          boxes = await detect(video, w, h);
-        } catch (e) {
-          console.error(e);
-          stopCamera();
-          setBadge('', 'Stopped');
-          error(`Detection stopped: ${e.message || e}`);
-          break;
-        }
-        if (!running || id !== loopId) break;
-        octx.clearRect(0, 0, w, h);
-        drawBoxes(octx, boxes, w, h);
-        const now = performance.now();
-        const inst = 1000 / Math.max(1, now - prev);
-        fps = fps ? 0.9 * fps + 0.1 * inst : inst;
-        prev = now;
-        showResult(boxes.length, now);
-        fpsEl.textContent = `${fps.toFixed(1)} FPS`;
+  // ---------------------------------------------------------------------------------------------
+  // Drawing: green boxes and the status bar at the top, like the laptop page
+  // ---------------------------------------------------------------------------------------------
+  function drawAnnotated(ctx, w, h, boxes, alert, fps) {
+    const s = Math.max(w, h) / 1280;
+    ctx.lineWidth = Math.max(1, Math.round(2 * s));
+    ctx.strokeStyle = 'rgb(0,230,0)';
+    ctx.font = `${Math.max(10, Math.round(14 * s))}px sans-serif`;
+    for (const b of boxes) {
+      ctx.strokeRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
+      if (showConf) {
+        const ty = Math.max(Math.round(14 * s), b.y1 - Math.round(4 * s));
+        ctx.lineWidth = Math.max(2, Math.round(3 * s)); ctx.strokeStyle = '#000';
+        ctx.strokeText(b.score.toFixed(2), b.x1, ty);
+        ctx.fillStyle = 'rgb(0,230,0)'; ctx.fillText(b.score.toFixed(2), b.x1, ty);
+        ctx.lineWidth = Math.max(1, Math.round(2 * s)); ctx.strokeStyle = 'rgb(0,230,0)';
       }
-      await new Promise((r) => requestAnimationFrame(r));
     }
+    const barH = Math.max(28, Math.round(44 * s));
+    ctx.fillStyle = 'rgba(25,25,25,0.75)';
+    ctx.fillRect(0, 0, w, barH);
+    ctx.font = `${Math.max(12, Math.round(22 * s))}px sans-serif`;
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff';
+    const parts = [`People in view: ${boxes.length}`];
+    if (fps) parts.push(`${fps.toFixed(0)} FPS`);
+    ctx.fillText(parts.join('   |   '), Math.round(12 * s), barH / 2);
+    const label = alert ? 'HUMAN DETECTED' : 'No humans';
+    const pad = Math.round(10 * s), tw = ctx.measureText(label).width;
+    const x2 = w - pad, x1 = x2 - tw - 2 * pad;
+    ctx.fillStyle = alert ? 'rgb(220,0,0)' : 'rgb(90,90,90)';
+    ctx.fillRect(x1, Math.round(5 * s), x2 - x1, barH - Math.round(10 * s));
+    ctx.fillStyle = '#fff';
+    ctx.fillText(label, x1 + pad, barH / 2);
+    ctx.textBaseline = 'alphabetic';
   }
 
-  function stopCamera() {
-    running = false; loopId++;
-    if (stream) stream.getTracks().forEach((t) => t.stop());
-    stream = null;
-    show(stopBtn, false); show(flipBtn, false); show(startBtn, true);
-    fpsEl.textContent = '';
+  function badgeHtml(state, alert, people) {
+    if (state === 'live' && alert) return `<span class="badge alert">HUMAN DETECTED${people ? ` · ${plural(people)} in view` : ''}</span>`;
+    if (state === 'live') return '<span class="badge clear">No humans in view</span>';
+    return `<span class="badge">${state}</span>`;
   }
 
-  // ---- photo --------------------------------------------------------------------------------------
-  async function runPhoto(file) {
-    if (!file || !session) return;
-    error('');
-    stopCamera();
-    const img = new Image();
-    const url = URL.createObjectURL(file);
+  // ---------------------------------------------------------------------------------------------
+  // Settings and tabs
+  // ---------------------------------------------------------------------------------------------
+  $('conf').addEventListener('input', (e) => { conf = Number(e.target.value); $('confOut').textContent = conf.toFixed(2); });
+  $('showConf').addEventListener('change', (e) => { showConf = e.target.checked; });
+  $('model').addEventListener('change', (e) => { modelKey = e.target.value; getModel(modelKey).catch(() => {}); });
+  document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('active', x === b));
+    for (const t of ['live', 'photo', 'video']) show($(`tab-${t}`), t === b.dataset.tab);
+  }));
+
+  // ---------------------------------------------------------------------------------------------
+  // LIVE VIEW
+  // ---------------------------------------------------------------------------------------------
+  const live = {
+    running: false, state: 'Not running', source: '', stream: null, video: null, recorder: null, chunks: [],
+    boxes: [], alert: false, lastSeen: -1e9, fps: 0, frames: 0, withPeople: 0, maxPeople: 0, lastSave: -1e9,
+    saved: [], recordingUrl: null, error: '', gen: 0,
+  };
+  const liveCanvas = $('liveCanvas'), lctx = liveCanvas.getContext('2d');
+
+  document.querySelectorAll('input[name=source]').forEach((r) => r.addEventListener('change', () => {
+    const file = document.querySelector('input[name=source]:checked').value === 'file';
+    show($('cameraOpts'), !file); show($('fileOpts'), file);
+  }));
+  $('liveFile').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    $('liveFileLabel').firstChild.textContent = f ? f.name : 'Choose a video…';
+  });
+  $('saveEvery').addEventListener('input', (e) => { $('saveEveryOut').textContent = e.target.value; });
+
+  function renderLiveStatus() {
+    const rows = [badgeHtml(live.state, live.alert, live.boxes.length)];
+    if (live.error) rows.push(`<div class="error">${live.error}</div>`);
+    if (live.frames) {
+      const share = Math.round(100 * live.withPeople / live.frames);
+      rows.push(`<div>${live.source}${live.running ? ` · ${live.fps.toFixed(0)} FPS` : ''} · ${live.frames.toLocaleString()} frames, ${share}% with people · most at once: ${live.maxPeople}</div>`);
+    }
+    if (live.saved.length) rows.push(`<div>${live.saved.length} frames saved on this page (tap one below to download it)</div>`);
+    if (live.recordingUrl) rows.push(`<div class="downloads">Recording ready: <a href="${live.recordingUrl.url}" download="${live.recordingUrl.name}">download ${live.recordingUrl.name}</a></div>`);
+    $('liveStatus').innerHTML = rows.join('');
+  }
+
+  function renderGallery() {
+    const g = $('gallery');
+    if (!live.saved.length) { g.innerHTML = '<span class="empty">No frames saved yet.</span>'; return; }
+    g.innerHTML = live.saved.map((s) => `<a href="${s.url}" download="${s.name}" title="${s.name}"><img src="${s.url}" alt="${s.name}"></a>`).join('');
+  }
+
+  function saveFrame(name) {
+    liveCanvas.toBlob((blob) => {
+      if (!blob) return;
+      live.saved.unshift({ url: URL.createObjectURL(blob), name: `${stamp()}_${name}.jpg` });
+      while (live.saved.length > MAX_SAVED) URL.revokeObjectURL(live.saved.pop().url);
+      renderGallery(); renderLiveStatus();
+    }, 'image/jpeg', 0.9);
+  }
+
+  async function startLive() {
+    await stopLive('Stopped', true);
+    const gen = ++live.gen;
+    const fromFile = document.querySelector('input[name=source]:checked').value === 'file';
+    Object.assign(live, { boxes: [], alert: false, lastSeen: -1e9, fps: 0, frames: 0, withPeople: 0, maxPeople: 0,
+      lastSave: -1e9, error: '', state: 'Connecting…' });
+    if (live.recordingUrl) { URL.revokeObjectURL(live.recordingUrl.url); live.recordingUrl = null; }
+    renderLiveStatus();
+
+    let model;
     try {
-      await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error('That file is not a picture this browser can open.')); img.src = url; });
-      const w = img.naturalWidth, h = img.naturalHeight;
-      photoCanvas.width = w; photoCanvas.height = h;
-      const ctx = photoCanvas.getContext('2d');
-      ctx.drawImage(img, 0, 0);
-      setBadge('', 'Looking…');
-      const t = performance.now();
-      const boxes = await detect(img, w, h);
-      drawBoxes(ctx, boxes, w, h);
-      stage.classList.remove('mirror');
-      show($('placeholder'), false); show(video, false); show(overlay, false); show(photoCanvas, true);
-      lastSeen = -1e9;
-      showResult(boxes.length, performance.now());
-      fpsEl.textContent = `${Math.round(performance.now() - t)} ms`;
+      model = await getModel(modelKey, (p) => { live.state = `Loading model… ${Math.round(p * 100)}%`; renderLiveStatus(); });
+    } catch (e) { live.state = 'Error'; live.error = e.message || String(e); renderLiveStatus(); return; }
+    if (gen !== live.gen) return;
+
+    const video = document.createElement('video');
+    video.muted = true; video.playsInline = true; video.setAttribute('playsinline', '');
+    try {
+      if (fromFile) {
+        const f = $('liveFile').files[0];
+        if (!f) throw new Error('Choose a video file first.');
+        video.src = URL.createObjectURL(f);
+        live.source = f.name;
+      } else {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('This browser cannot use the camera here (the page must be opened over https).');
+        const facing = document.querySelector('input[name=facing]:checked').value;
+        live.stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
+        });
+        video.srcObject = live.stream;
+        live.source = facing === 'user' ? 'front camera' : 'camera';
+      }
+      await video.play();
+      if (!video.videoWidth) await new Promise((ok) => video.addEventListener('loadedmetadata', ok, { once: true }));
     } catch (e) {
-      error(e.message || String(e));
-    } finally {
-      URL.revokeObjectURL(url);
+      live.state = 'Error';
+      live.error = e.name === 'NotAllowedError' ? 'Camera permission was refused. Allow the camera for this site in the browser settings, then press Start again.' : (e.message || String(e));
+      if (live.stream) live.stream.getTracks().forEach((t) => t.stop());
+      live.stream = null; renderLiveStatus(); return;
+    }
+    if (gen !== live.gen) { video.pause(); return; }
+
+    live.video = video; live.running = true; live.state = 'live';
+    liveCanvas.width = video.videoWidth; liveCanvas.height = video.videoHeight;
+    show($('livePlaceholder'), false); show($('liveCanvasWrap'), true);
+    if (window.innerWidth < 820) $('liveView').scrollIntoView({ behavior: 'smooth', block: 'start' });  // phones: show the picture
+    if (fromFile) video.addEventListener('ended', () => { if (gen === live.gen) stopLive('Video ended'); }, { once: true });
+
+    if ($('record').checked && window.MediaRecorder && liveCanvas.captureStream) {
+      const type = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
+      live.chunks = [];
+      live.recorder = new MediaRecorder(liveCanvas.captureStream(30), type ? { mimeType: type } : {});
+      live.recorder.ondataavailable = (e) => e.data.size && live.chunks.push(e.data);
+      live.recorder.start(1000);
+    }
+    drawLoop(gen); detectLoop(gen, model);
+  }
+
+  async function drawLoop(gen) {
+    // Shows the newest camera picture with the newest boxes, as smoothly as the screen allows.
+    while (live.running && gen === live.gen) {
+      const w = liveCanvas.width, h = liveCanvas.height;
+      lctx.drawImage(live.video, 0, 0, w, h);
+      drawAnnotated(lctx, w, h, live.boxes, live.alert, live.fps);
+      await nextFrame();
     }
   }
 
-  // ---- buttons ------------------------------------------------------------------------------------
-  startBtn.addEventListener('click', startCamera);
-  stopBtn.addEventListener('click', () => { stopCamera(); setBadge('', 'Stopped'); });
-  flipBtn.addEventListener('click', () => { facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); });
-  $('photoInput').addEventListener('change', (e) => { runPhoto(e.target.files[0]); e.target.value = ''; });
-  $('conf').addEventListener('input', (e) => { conf = Number(e.target.value); $('confVal').textContent = conf.toFixed(2); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && running) { stopCamera(); setBadge('', 'Stopped'); } });
+  async function detectLoop(gen, model) {
+    let prev = performance.now(), lastStatus = 0;
+    while (live.running && gen === live.gen) {
+      if (live.video.readyState >= 2) {
+        let boxes;
+        try { boxes = await detect(model, live.video, live.video.videoWidth, live.video.videoHeight); }
+        catch (e) { console.error(e); live.error = `Detection stopped: ${e.message || e}`; stopLive('Error'); break; }
+        if (!live.running || gen !== live.gen) break;
+        const now = performance.now();
+        live.boxes = boxes;
+        if (boxes.length) live.lastSeen = now;
+        live.alert = now - live.lastSeen <= ALERT_HOLD_MS;
+        const inst = 1000 / Math.max(1, now - prev);
+        live.fps = live.fps ? 0.9 * live.fps + 0.1 * inst : inst;
+        prev = now;
+        live.frames++; live.withPeople += boxes.length > 0; live.maxPeople = Math.max(live.maxPeople, boxes.length);
+        if (boxes.length && $('saveFrames').checked && now - live.lastSave >= 1000 * Number($('saveEvery').value)) {
+          live.lastSave = now;
+          await nextFrame();   // let the picture with these boxes reach the screen first
+          saveFrame(`${boxes.length}${boxes.length === 1 ? 'person' : 'people'}`);
+        }
+        if (now - lastStatus > 500) { renderLiveStatus(); lastStatus = now; }
+      }
+      await nextFrame();
+    }
+  }
 
-  loadModel();
+  async function stopLive(state = 'Stopped', silent = false) {
+    const wasRunning = live.running;
+    live.running = false; live.gen++;
+    if (live.stream) live.stream.getTracks().forEach((t) => t.stop());
+    live.stream = null;
+    if (live.video) { live.video.pause(); if (live.video.src) URL.revokeObjectURL(live.video.src); live.video = null; }
+    if (live.recorder && live.recorder.state !== 'inactive') {
+      const rec = live.recorder;
+      await new Promise((ok) => { rec.onstop = ok; rec.stop(); });
+      const type = rec.mimeType || 'video/webm';
+      const blob = new Blob(live.chunks, { type });
+      live.recordingUrl = { url: URL.createObjectURL(blob), name: `session_${stamp()}.${type.includes('mp4') ? 'mp4' : 'webm'}` };
+    }
+    live.recorder = null;
+    if (wasRunning || !silent) { live.state = state; live.alert = false; renderLiveStatus(); }
+  }
+
+  $('startBtn').addEventListener('click', startLive);
+  $('stopBtn').addEventListener('click', () => stopLive('Stopped'));
+  $('snapBtn').addEventListener('click', () => {
+    if (!live.running) { live.error = 'Start a live view first.'; renderLiveStatus(); live.error = ''; return; }
+    saveFrame('snapshot');
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  // PHOTO
+  // ---------------------------------------------------------------------------------------------
+  let photo = null;
+  $('photoFile').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (photo) URL.revokeObjectURL(photo.url);
+    photo = { file: f, url: URL.createObjectURL(f) };
+    const box = $('photoIn');
+    box.classList.remove('empty');
+    box.innerHTML = '';
+    const img = document.createElement('img'); img.src = photo.url; img.alt = 'Chosen photo';
+    const again = document.createElement('label'); again.className = 'drop'; again.style.padding = '8px';
+    again.textContent = 'Choose another photo'; again.appendChild(e.target);
+    box.append(img); box.parentElement.appendChild(again);
+    const old = box.parentElement.querySelectorAll('label.drop'); if (old.length > 1) old[0].remove();
+  });
+
+  $('photoBtn').addEventListener('click', async () => {
+    const out = $('photoOut'), summary = $('photoSummary');
+    if (!photo) { summary.innerHTML = '<p class="error">Upload a photo first.</p>'; return; }
+    summary.textContent = 'Finding people…';
+    try {
+      const model = await getModel(modelKey, (p) => { summary.textContent = `Loading model… ${Math.round(p * 100)}%`; });
+      const img = new Image();
+      await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error('That file is not a picture this browser can open.')); img.src = photo.url; });
+      const w = img.naturalWidth, h = img.naturalHeight;
+      const t = performance.now();
+      const boxes = await detect(model, img, w, h);
+      const ms = performance.now() - t;
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0);
+      drawAnnotated(ctx, w, h, boxes, boxes.length > 0, 0);
+      out.classList.remove('empty'); out.innerHTML = ''; out.appendChild(c);
+      c.toBlob((b) => { const a = $('photoDownload'); if (a.href) URL.revokeObjectURL(a.href); a.href = URL.createObjectURL(b); show(a, true); }, 'image/jpeg', 0.92);
+      let text = `<b>${plural(boxes.length)} found</b> in ${Math.round(ms)} ms.`;
+      if (boxes.length) text += ` Confidence ${Math.min(...boxes.map((b) => b.score)).toFixed(2)} to ${Math.max(...boxes.map((b) => b.score)).toFixed(2)}.`;
+      summary.innerHTML = `<p>${text}</p>`;
+    } catch (e) { summary.innerHTML = `<p class="error">${e.message || e}</p>`; }
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  // VIDEO FILE: check the whole video and make a result video with boxes, plus CSV logs
+  // ---------------------------------------------------------------------------------------------
+  let videoFile = null, videoBusy = false;
+  $('videoFile').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (videoFile) URL.revokeObjectURL(videoFile.url);
+    videoFile = { file: f, url: URL.createObjectURL(f) };
+    const box = $('videoIn');
+    box.classList.remove('empty'); box.innerHTML = '';
+    const v = document.createElement('video'); v.src = videoFile.url; v.controls = true; v.playsInline = true; v.muted = true;
+    const again = document.createElement('label'); again.className = 'drop'; again.style.padding = '8px';
+    again.textContent = 'Choose another video'; again.appendChild(e.target);
+    box.append(v); box.parentElement.appendChild(again);
+    const old = box.parentElement.querySelectorAll('label.drop'); if (old.length > 1) old[0].remove();
+  });
+
+  function loadScript(src) {
+    return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => bad(new Error('Could not load ' + src)); document.head.appendChild(s); });
+  }
+
+  async function makeVideoWriter(w, h, fps) {
+    // Saves frames as an .mp4 with exact timing, using the browser's video encoder (WebCodecs).
+    if (!window.VideoEncoder || !window.VideoFrame) return null;
+    if (!window.Mp4Muxer) await loadScript('https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js');
+    let config = null;
+    for (const codec of ['avc1.42002a', 'avc1.4d002a', 'avc1.640028', 'avc1.42001f']) {
+      const c = { codec, width: w, height: h, bitrate: 4_000_000, framerate: fps };
+      try { if ((await VideoEncoder.isConfigSupported(c)).supported) { config = c; break; } } catch { /* try the next one */ }
+    }
+    if (!config) return null;
+    const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: 'avc', width: w, height: h }, fastStart: 'in-memory' });
+    let failure = null;
+    const encoder = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { failure = e; } });
+    encoder.configure(config);
+    let i = 0;
+    return {
+      async add(canvas) {
+        if (failure) throw failure;
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) });
+        encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+        frame.close(); i++;
+        while (encoder.encodeQueueSize > 4) await sleep(5);
+      },
+      async finish() {
+        await encoder.flush(); encoder.close(); muxer.finalize();
+        return new Blob([muxer.target.buffer], { type: 'video/mp4' });
+      },
+    };
+  }
+
+  function seek(v, t) {
+    // Some browsers don't report a jump to the spot the video is already at, so don't wait forever.
+    return Promise.race([
+      new Promise((ok) => { v.addEventListener('seeked', ok, { once: true }); v.currentTime = t; }),
+      sleep(3000),
+    ]);
+  }
+
+  $('videoBtn').addEventListener('click', async () => {
+    const summary = $('videoSummary'), logs = $('videoLogs'), bar = $('videoProgress'), out = $('videoOut');
+    if (!videoFile) { summary.innerHTML = '<p class="error">Upload a video first.</p>'; return; }
+    if (videoBusy) return;
+    videoBusy = true; $('videoBtn').disabled = true; logs.innerHTML = '';
+    try {
+      const model = await getModel(modelKey, (p) => { summary.textContent = `Loading model… ${Math.round(p * 100)}%`; });
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = videoFile.url;
+      await new Promise((ok, bad) => { v.onloadeddata = ok; v.onerror = () => bad(new Error('Could not read this video. Try an .mp4 file.')); });
+      const vw = v.videoWidth, vh = v.videoHeight, duration = v.duration;
+      if (!vw || !isFinite(duration)) throw new Error('Could not read this video. Try an .mp4 file.');
+      const scale = Math.min(1, MAX_OUT_WIDTH / vw);
+      const w = Math.round(vw * scale / 2) * 2, h = Math.round(vh * scale / 2) * 2;
+      const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      out.classList.remove('empty'); out.innerHTML = ''; out.appendChild(canvas);
+      const writer = await makeVideoWriter(w, h, VIDEO_STEP_FPS).catch(() => null);
+      const total = Math.max(1, Math.floor(duration * VIDEO_STEP_FPS));
+      const logRows = ['frame,time_s,people_in_view,alert'], boxRows = ['frame,time_s,x1,y1,x2,y2,confidence'];
+      let withPeople = 0, most = 0, lastSeen = -1e9;
+      show(bar, true);
+      const start = performance.now();
+      for (let i = 0; i < total; i++) {
+        const t = i / VIDEO_STEP_FPS;
+        await seek(v, t);
+        ctx.drawImage(v, 0, 0, w, h);
+        const boxes = await detect(model, canvas, w, h);
+        if (boxes.length) lastSeen = t;
+        const alert = t - lastSeen <= ALERT_HOLD_MS / 1000;
+        drawAnnotated(ctx, w, h, boxes, alert, 0);
+        if (writer) await writer.add(canvas);
+        withPeople += boxes.length > 0; most = Math.max(most, boxes.length);
+        logRows.push(`${i},${t.toFixed(3)},${boxes.length},${alert ? 1 : 0}`);
+        for (const b of boxes) boxRows.push(`${i},${t.toFixed(3)},${(b.x1 / scale).toFixed(1)},${(b.y1 / scale).toFixed(1)},${(b.x2 / scale).toFixed(1)},${(b.y2 / scale).toFixed(1)},${b.score.toFixed(3)}`);
+        bar.firstElementChild.style.width = `${(100 * (i + 1) / total).toFixed(1)}%`;
+        summary.textContent = `Finding people: ${i + 1} / ${total} frames`;
+      }
+      const secs = (performance.now() - start) / 1000;
+      const name = videoFile.file.name.replace(/\.[^.]+$/, '');
+      if (writer) {
+        const blob = await writer.finish();
+        const url = URL.createObjectURL(blob);
+        const rv = document.createElement('video'); rv.src = url; rv.controls = true; rv.playsInline = true; rv.muted = true;
+        out.innerHTML = ''; out.appendChild(rv);
+        const a = $('videoDownload'); a.href = url; a.download = `${name}_detected.mp4`; show(a, true);
+      }
+      const csv = (rows) => URL.createObjectURL(new Blob([rows.join('\n') + '\n'], { type: 'text/csv' }));
+      summary.innerHTML = `<p><b>People found in ${withPeople} of ${total} frames (${Math.round(100 * withPeople / total)}%).</b> ` +
+        `Most at once: ${most}. Speed: ${(total / secs).toFixed(1)} frames per second. Checked ${VIDEO_STEP_FPS} frames per second of video.` +
+        (writer ? '' : '<br>This browser cannot save videos, so the result video is not available. The logs below still work.') + '</p>';
+      logs.innerHTML = `Logs: <a href="${csv(logRows)}" download="${name}_log.csv">people per frame (.csv)</a> · ` +
+        `<a href="${csv(boxRows)}" download="${name}_boxes.csv">every box with its confidence (.csv)</a>`;
+    } catch (e) {
+      summary.innerHTML = `<p class="error">${e.message || e}</p>`;
+    } finally {
+      videoBusy = false; $('videoBtn').disabled = false; show(bar, false);
+    }
+  });
+
+  // Phones stop the camera when the page is hidden; end the session cleanly so recordings are saved.
+  document.addEventListener('visibilitychange', () => { if (document.hidden && live.running && live.stream) stopLive('Stopped'); });
+
+  // Start downloading the default model straight away, so the first Start is quick.
+  getModel('v2').catch((e) => { live.state = 'Error'; live.error = e.message || String(e); renderLiveStatus(); });
 })();
 </script>
 </body>
