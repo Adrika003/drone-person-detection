@@ -147,8 +147,14 @@
         <input id="conf" type="range" min="0.05" max="0.9" step="0.05" value="0.25">
       </div>
       <div class="field">
-        <span class="title" style="font-weight:600">Detection size (pixels)</span>
-        <p class="info">640 on this website, so it runs fast enough on phones. The laptop page also offers 960 and 1280, which find more small people.</p>
+        <label class="title" for="detSize">Detection size (pixels)</label>
+        <p class="info">Smaller is faster. Larger finds smaller, more distant people. Automatic uses 416 for the live view (smooth on phones) and 640 for photos and videos.</p>
+        <select id="detSize">
+          <option value="auto">Automatic (recommended)</option>
+          <option value="320">320 (fastest)</option>
+          <option value="416">416</option>
+          <option value="640">640 (finds smaller people)</option>
+        </select>
       </div>
       <div class="field">
         <label class="title" for="runOn">Run on</label>
@@ -269,7 +275,6 @@
   </footer>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.webgpu.min.js" crossorigin="anonymous"></script>
 <script>
 (() => {
   // ---------------------------------------------------------------------------------------------
@@ -280,9 +285,6 @@
     v1: 'model/yolo26n_drone_person.onnx',
     general: 'model/yolo26n.onnx',
   };
-  const SIZE = 640;              // the model looks at 640 x 640 pixels
-  const IOU = 0.7;               // boxes overlapping more than this are the same person: keep the surer one
-  const MAX_PEOPLE = 300;
   const ALERT_HOLD_MS = 500;     // keep the alert on briefly after a missed frame, so it doesn't flicker
   const MAX_SAVED = 60;          // saved frames kept on this page (newest)
   const VIDEO_STEP_FPS = 15;     // Video file tab: frames checked per second of video
@@ -295,215 +297,81 @@
   const stamp = () => new Date().toTimeString().slice(0, 8).replace(/:/g, '');
   const plural = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
 
-  let conf = 0.25, showConf = false, modelKey = 'v2', runOn = 'auto';
-  ort.env.logLevel = 'error';    // hide a harmless note that a few steps run on the processor instead of the GPU
-  // All processor cores (up to 4) when the browser allows it; otherwise one.
-  const THREADS = window.crossOriginIsolated ? Math.max(1, Math.min(4, navigator.hardwareConcurrency || 2)) : 1;
-  ort.env.wasm.numThreads = THREADS;
+  let conf = 0.25, showConf = false, modelKey = 'v2', runOn = 'auto', detSize = 'auto';
+  // Picture size the model looks at. Smaller is faster; larger finds smaller, more distant people.
+  // Automatic: 416 for the live view (so it keeps up on phones), 640 for photos and videos.
+  const sizeFor = (use) => (detSize !== 'auto' ? Number(detSize) : use === 'live' ? 416 : 640);
 
   // Add ?debug to the address to see what the page is doing (for finding problems on a phone).
   const DEBUG = /[?&]debug/.test(location.search);
   const dbg = { check: '', input: '', best: '', ms: '' };
+  let lastEngine = null;         // { engine, note, threads }
   function showDebug() {
     if (!DEBUG) return;
     const el = $('debug'); show(el, true);
-    el.textContent = `engine: ${Object.values(sessions).map((m) => m.engine).join(', ') || '-'} | threads: ${THREADS} | isolated: ${!!window.crossOriginIsolated} | webgpu: ${!!navigator.gpu}\n` +
+    el.textContent = `engine: ${lastEngine ? lastEngine.engine : '-'} | threads: ${lastEngine ? lastEngine.threads : '-'} | isolated: ${!!window.crossOriginIsolated} | webgpu: ${!!navigator.gpu}\n` +
       `check: ${dbg.check}\nlast picture: ${dbg.input} | best person score: ${dbg.best} | ${dbg.ms}`;
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Loading models (only when first needed) and running them
+  // The model runs in a background worker (detector-worker.js), so the camera picture stays smooth
   // ---------------------------------------------------------------------------------------------
-  const sessions = {};           // key -> { session, engine, bytes }
-  let runChain = Promise.resolve();
-  const exclusive = (fn) => { const p = runChain.then(fn, fn); runChain = p.catch(() => {}); return p; };
-
-  async function download(url, onProgress) {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Could not download the model (${res.status})`);
-    const total = Number(res.headers.get('content-length')) || 0;
-    if (!res.body || !total) return new Uint8Array(await res.arrayBuffer());
-    const reader = res.body.getReader(), parts = [];
-    let got = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      parts.push(value); got += value.length;
-      onProgress && onProgress(got / total);
-    }
-    const all = new Uint8Array(got);
-    let at = 0;
-    for (const p of parts) { all.set(p, at); at += p.length; }
-    return all;
+  const worker = new Worker('detector-worker.js');
+  const pending = new Map();
+  let reqId = 0, onProgress = null;
+  worker.onmessage = (e) => {
+    const m = e.data;
+    if (m.type === 'progress') { if (onProgress) onProgress(m.value); return; }
+    const p = pending.get(m.id);
+    if (!p) return;
+    pending.delete(m.id);
+    if (m.ok) p.ok(m); else p.bad(new Error(m.error));
+  };
+  worker.onerror = (e) => {
+    const err = new Error(`The detector could not start: ${e.message || 'unknown error'}`);
+    for (const p of pending.values()) p.bad(err);
+    pending.clear();
+  };
+  function ask(msg, transfer) {
+    return new Promise((ok, bad) => { const id = ++reqId; pending.set(id, { ok, bad }); worker.postMessage({ ...msg, id }, transfer || []); });
   }
+  const modelUrl = (key) => new URL(MODELS[key], location.href).href;
 
-  async function makeSession(bytes, ep) {
-    return ort.InferenceSession.create(bytes, { executionProviders: [ep], graphOptimizationLevel: 'all' });
-  }
-
-  // The same made-up picture goes through the graphics chip and the processor; their answers must match.
-  function testInput() {
-    const n = SIZE * SIZE, a = new Float32Array(3 * n);
-    for (let c = 0; c < 3; c++) for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++)
-      a[c * n + y * SIZE + x] = 0.5 + 0.45 * Math.sin(x * 0.031 + c) * Math.cos(y * 0.047 - c);
-    return new ort.Tensor('float32', a, [1, 3, SIZE, SIZE]);
-  }
-
-  async function chipGivesSameAnswers(gpu, cpu) {
-    const feed = () => ({ [gpu.inputNames[0]]: testInput() });
-    const a = (await gpu.run(feed()))[gpu.outputNames[0]], b = (await cpu.run(feed()))[cpu.outputNames[0]];
-    const N = a.dims[2];
-    let boxDiff = 0, scoreDiff = 0;
-    for (let i = 0; i < a.data.length; i++) {
-      const d = Math.abs(a.data[i] - b.data[i]);
-      if (!Number.isFinite(a.data[i])) return { ok: false, why: 'not-a-number results' };
-      if (i < 4 * N) boxDiff = Math.max(boxDiff, d); else scoreDiff = Math.max(scoreDiff, d);
-    }
-    const ok = boxDiff < 1.5 && scoreDiff < 0.02;
-    return { ok, why: `box difference ${boxDiff.toFixed(2)} px, score difference ${scoreDiff.toFixed(3)}` };
-  }
-
-  async function buildModel(bytes) {
-    const cpuOnly = runOn === 'wasm' || !navigator.gpu;
-    if (cpuOnly) {
-      dbg.check = runOn === 'wasm' ? 'processor chosen in Model settings' : 'this browser has no graphics-chip support';
-      return { session: await makeSession(bytes, 'wasm'), engine: 'wasm', bytes, note: dbg.check };
-    }
-    let gpu = null;
-    try { gpu = await makeSession(bytes, 'webgpu'); } catch (e) { console.warn('Graphics chip could not start', e); }
-    if (!gpu) {
-      dbg.check = 'the graphics chip could not start';
-      return { session: await makeSession(bytes, 'wasm'), engine: 'wasm', bytes, note: dbg.check };
-    }
-    if (runOn === 'webgpu') {
-      dbg.check = 'graphics chip chosen in Model settings (not tested)';
-      return { session: gpu, engine: 'webgpu', bytes, note: dbg.check };
-    }
-    const cpu = await makeSession(bytes, 'wasm');
-    let verdict;
-    try { verdict = await chipGivesSameAnswers(gpu, cpu); } catch (e) { verdict = { ok: false, why: e.message || String(e) }; }
-    dbg.check = `graphics chip ${verdict.ok ? 'passed' : 'FAILED'} the test (${verdict.why})`;
-    if (verdict.ok) { cpu.release && cpu.release(); return { session: gpu, engine: 'webgpu', bytes, note: 'graphics chip tested: OK' }; }
-    gpu.release && gpu.release();
-    return { session: cpu, engine: 'wasm', bytes, note: 'the graphics chip gave wrong results on this device, so the processor is used' };
-  }
-
-  const loading = {};
-  function getModel(key, onProgress) {
-    const k = `${key}|${runOn}`;
-    if (sessions[k]) return Promise.resolve(sessions[k]);
-    if (!loading[k]) {
-      loading[k] = (async () => {
-        const bytes = sessions[`${key}|auto`]?.bytes || sessions[`${key}|webgpu`]?.bytes || sessions[`${key}|wasm`]?.bytes
-          || await download(MODELS[key], onProgress);
-        sessions[k] = await buildModel(bytes);
-        showEngine(sessions[k]);
-        return sessions[k];
-      })().finally(() => { delete loading[k]; });
-    }
-    return loading[k];
-  }
-
-  const engineName = (m) => (m.engine === 'webgpu' ? 'graphics chip' : `processor, ${THREADS} ${THREADS === 1 ? 'core' : 'cores'}`);
+  const engineName = (m) => {
+    if (m.engine === 'webgpu') return 'graphics chip';
+    const t = m.threads || 1;
+    return `processor, ${t} ${t === 1 ? 'core' : 'cores'}`;
+  };
   function showEngine(m) {
+    lastEngine = m;
     $('engine').textContent = `Running on this device with the ${engineName(m)}${m.note ? ` (${m.note})` : ''}.`;
     showDebug();
   }
 
-  async function run(model, feeds) {
-    return exclusive(async () => {
-      try {
-        return await model.session.run(feeds);
-      } catch (e) {
-        if (model.engine === 'wasm') throw e;
-        // Some phones' graphics chips can't do every step. Carry on with the processor (slower, but works).
-        console.warn('Graphics chip failed, switching to the processor', e);
-        model.session = await makeSession(model.bytes, 'wasm');
-        model.engine = 'wasm';
-        model.note = 'the graphics chip failed during use, so the processor is used';
-        showEngine(model);
-        return await model.session.run(feeds);
-      }
-    });
+  // Loads a model (downloaded once) and returns { key, runOn, engine, ... } to pass to detect().
+  async function getModel(key, progress) {
+    onProgress = progress || null;
+    try {
+      const m = await ask({ type: 'load', key, url: modelUrl(key), runOn });
+      dbg.check = m.check;
+      const info = { key, runOn, engine: m.engine, note: m.note, threads: m.threads };
+      showEngine(info);
+      return info;
+    } finally { onProgress = null; }
   }
 
-  // ---------------------------------------------------------------------------------------------
-  // Finding people in one picture
-  // ---------------------------------------------------------------------------------------------
-  let prep, pctx, blankFrames = 0, otherCanvas = false;
-  function makePrep(readOften) {
-    prep = document.createElement('canvas');
-    prep.width = prep.height = SIZE;
-    pctx = prep.getContext('2d', readOften ? { willReadFrequently: true } : {});
+  // Finds people in a picture (video, image or canvas). Returns boxes in the picture's own pixels.
+  async function detect(model, src, w, h, use) {
+    const size = sizeFor(use);
+    const bitmap = await createImageBitmap(src);
+    const r = await ask({ type: 'detect', key: model.key, url: modelUrl(model.key), runOn: model.runOn, bitmap, size, conf }, [bitmap]);
+    dbg.check = r.check; dbg.input = r.input; dbg.best = r.best.toFixed(2);
+    dbg.ms = `model ${Math.round(r.ms)} ms at ${size} px on the ${engineName(r)}`;
+    model.engine = r.engine; model.threads = r.threads;
+    if (!lastEngine || lastEngine.engine !== r.engine) showEngine({ engine: r.engine, note: r.note, threads: r.threads });
+    else showDebug();
+    return r.boxes;
   }
-  makePrep(true);
-
-  function iou(a, b) {
-    const w = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1), h = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
-    if (w <= 0 || h <= 0) return 0;
-    const inter = w * h;
-    return inter / ((a.x2 - a.x1) * (a.y2 - a.y1) + (b.x2 - b.x1) * (b.y2 - b.y1) - inter);
-  }
-
-  async function detect(model, src, w, h) {
-    // Shrink the picture to fit 640 x 640 with grey bars (as during training), then turn it into numbers 0-1.
-    const r = Math.min(SIZE / w, SIZE / h);
-    const nw = Math.round(w * r), nh = Math.round(h * r);
-    const left = Math.floor((SIZE - nw) / 2), top = Math.floor((SIZE - nh) / 2);
-    pctx.fillStyle = 'rgb(114,114,114)';
-    pctx.fillRect(0, 0, SIZE, SIZE);
-    pctx.drawImage(src, left, top, nw, nh);
-    const px = pctx.getImageData(0, 0, SIZE, SIZE).data;
-
-    // Is the picture blank? Some phones hand an empty picture to one kind of canvas; then use the other kind.
-    let lo = 255, hi = 0;
-    const stepY = Math.max(1, nh >> 4), stepX = Math.max(1, nw >> 4);
-    for (let yy = top + 1; yy < top + nh - 1; yy += stepY) for (let xx = left + 1; xx < left + nw - 1; xx += stepX) {
-      const v = px[(yy * SIZE + xx) * 4 + 1];
-      if (v < lo) lo = v; if (v > hi) hi = v;
-    }
-    const blank = hi - lo < 4;
-    blankFrames = blank ? blankFrames + 1 : 0;
-    if (blankFrames >= 3 && !otherCanvas) {
-      otherCanvas = true; blankFrames = 0; makePrep(false);
-      dbg.check += ' | the picture was blank, switched to the other canvas';
-    }
-    dbg.input = blank ? 'BLANK' : `brightness ${lo}-${hi}`;
-
-    const n = SIZE * SIZE, input = new Float32Array(3 * n);
-    for (let i = 0, j = 0; i < n; i++, j += 4) {
-      input[i] = px[j] / 255; input[n + i] = px[j + 1] / 255; input[2 * n + i] = px[j + 2] / 255;
-    }
-    const t0 = performance.now();
-    const out = await run(model, { [model.session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, SIZE, SIZE]) });
-    dbg.ms = `model ${Math.round(performance.now() - t0)} ms on the ${engineName(model)}`;
-    // Candidate boxes, stored as rows: centre x, centre y, width, height, then one score per kind of object.
-    // Our models know only 'person'; the general model knows 80 kinds, and 'person' is the first.
-    const t = out[model.session.outputNames[0]], N = t.dims[2], y = t.data;
-    const found = [];
-    let best = 0;
-    for (let i = 0; i < N; i++) {
-      const score = y[4 * N + i];
-      if (score > best) best = score;
-      if (score < conf) continue;
-      const cx = y[i], cy = y[N + i], bw = y[2 * N + i], bh = y[3 * N + i];
-      found.push({ x1: cx - bw / 2, y1: cy - bh / 2, x2: cx + bw / 2, y2: cy + bh / 2, score });
-    }
-    dbg.best = best.toFixed(2);
-    showDebug();
-    found.sort((a, b) => b.score - a.score);
-    const kept = [];
-    for (const b of found) {
-      if (kept.length >= MAX_PEOPLE) break;
-      if (kept.every((k) => iou(k, b) <= IOU)) kept.push(b);
-    }
-    const clamp = (v, max) => Math.max(0, Math.min(max, v));
-    return kept.map((b) => ({
-      x1: clamp((b.x1 - left) / r, w), y1: clamp((b.y1 - top) / r, h),
-      x2: clamp((b.x2 - left) / r, w), y2: clamp((b.y2 - top) / r, h), score: b.score,
-    }));
-  }
-
   // ---------------------------------------------------------------------------------------------
   // Drawing: green boxes and the status bar at the top, like the laptop page
   // ---------------------------------------------------------------------------------------------
@@ -553,6 +421,7 @@
   $('conf').addEventListener('input', (e) => { conf = Number(e.target.value); $('confOut').textContent = conf.toFixed(2); });
   $('showConf').addEventListener('change', (e) => { showConf = e.target.checked; });
   $('model').addEventListener('change', (e) => { modelKey = e.target.value; getModel(modelKey).catch(() => {}); });
+  $('detSize').addEventListener('change', (e) => { detSize = e.target.value; });
   $('runOn').addEventListener('change', (e) => {
     runOn = e.target.value;
     getModel(modelKey).catch(() => {});
@@ -684,7 +553,7 @@
     while (live.running && gen === live.gen) {
       if (live.video.readyState >= 2) {
         let boxes;
-        try { boxes = await detect(model, live.video, live.video.videoWidth, live.video.videoHeight); }
+        try { boxes = await detect(model, live.video, live.video.videoWidth, live.video.videoHeight, 'live'); }
         catch (e) { console.error(e); live.error = `Detection stopped: ${e.message || e}`; stopLive('Error'); break; }
         if (!live.running || gen !== live.gen) break;
         const now = performance.now();
@@ -759,7 +628,7 @@
       await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error('That file is not a picture this browser can open.')); img.src = photo.url; });
       const w = img.naturalWidth, h = img.naturalHeight;
       const t = performance.now();
-      const boxes = await detect(model, img, w, h);
+      const boxes = await detect(model, img, w, h, 'photo');
       const ms = performance.now() - t;
       const c = document.createElement('canvas'); c.width = w; c.height = h;
       const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0);
@@ -859,7 +728,7 @@
         const t = i / VIDEO_STEP_FPS;
         await seek(v, t);
         ctx.drawImage(v, 0, 0, w, h);
-        const boxes = await detect(model, canvas, w, h);
+        const boxes = await detect(model, canvas, w, h, 'video');
         if (boxes.length) lastSeen = t;
         const alert = t - lastSeen <= ALERT_HOLD_MS / 1000;
         drawAnnotated(ctx, w, h, boxes, alert, 0);
