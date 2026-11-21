@@ -9,6 +9,8 @@ Examples (from the project folder):
         .venv\\Scripts\\python -I scripts\\train.py --epochs 1 --name trial_960
     Full run:
         .venv\\Scripts\\python -I scripts\\train.py --epochs 50 --name yolo26n_960
+    Keep training our v2 model, with some photos shown in black-and-white:
+        .venv\\Scripts\\python -I scripts\\train.py --model models\\yolo26n_person_v2.pt --data configs\\mixed_person.yaml --epochs 50 --gray 0.25 --name yolo26n_v3_960
     Continue a run that stopped (power cut, closed laptop, etc.):
         .venv\\Scripts\\python -I scripts\\train.py --resume runs\\train\\yolo26n_960\\weights\\last.pt
 
@@ -31,12 +33,16 @@ Why these defaults (measured on an RTX 3050 Laptop GPU, 4 GB, with 16 GB RAM):
 """
 
 import argparse
+import sys
 from pathlib import Path
 
 import torch
 from ultralytics import YOLO
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT / "src"))  # so the helper processes can also find human_detect
+
+from human_detect.augment import add_gray_to_training  # noqa: E402
 
 
 def main() -> None:
@@ -50,7 +56,17 @@ def main() -> None:
     parser.add_argument("--patience", type=int, default=15)
     parser.add_argument("--name", default="yolo26n_960", help="folder name under runs/train/")
     parser.add_argument("--resume", default=None, help="path to last.pt of a run to continue")
+    parser.add_argument(
+        "--gray",
+        type=float,
+        default=0.0,
+        help="share of training photos shown in black-and-white, e.g. 0.25 (pass it again when resuming)",
+    )
     args = parser.parse_args()
+
+    if args.gray > 0:
+        add_gray_to_training(args.gray)
+        print(f"Black-and-white practice: about {args.gray:.0%} of training photos are shown in grey.")
 
     if not torch.cuda.is_available():
         raise SystemExit("No GPU found. Training on the CPU would take days, so stopping here. Run scripts/check_env.py.")
