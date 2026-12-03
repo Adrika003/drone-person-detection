@@ -8,10 +8,7 @@ data/
 runs/
 *.zip
 
-# Models: only the final model goes into git (5 MB). The website has its own copy in docs/model/.
-models/*
-!models/yolo26n_person_v2.pt
-!models/yolo26n_person_v3.pt
+# Models: all of models/ goes into git (each file is 5-10 MB). The website has its own copy in docs/model/.
 
 # No photos or videos anywhere (test footage, camera snapshots, results)
 *.mp4
